@@ -1,224 +1,191 @@
-# 🌿 Leaf Count Estimation — Multi-Architecture CNN Framework
+# Leaf Count Estimation — Multi-Architecture CNN Framework
 
-[![Python](https://img.shields.io/badge/Python-3.9%2B-blue?logo=python)](https://www.python.org/)
-[![PyTorch](https://img.shields.io/badge/PyTorch-2.0%2B-EE4C2C?logo=pytorch)](https://pytorch.org/)
+[![Python](https://img.shields.io/badge/Python-3.9%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
+[![PyTorch](https://img.shields.io/badge/PyTorch-2.0%2B-EE4C2C?logo=pytorch&logoColor=white)](https://pytorch.org/)
+[![torchvision](https://img.shields.io/badge/torchvision-0.15%2B-EE4C2C?logo=pytorch&logoColor=white)](https://pytorch.org/vision/stable/index.html)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
-A modular deep learning framework for **predicting leaf counts from plant images** using transfer learning. Supports training, evaluation, and comparison of multiple CNN architectures through a single unified pipeline.
+A modular PyTorch framework for **estimating visible leaf counts from plant images** via transfer learning regression. Supports training, evaluation, inference, checkpoint resumption, and structured benchmarking across five pretrained CNN backbones through a single CLI and Colab-compatible notebook.
 
-> Originally developed as a research notebook during an internship at **IIT Roorkee**, then refactored into a reusable multi-architecture framework with experiment tracking, checkpoint management, and structured comparison tooling.
+> Originally developed as a research notebook during an internship at **IIT Roorkee**, then refactored into a reusable multi-architecture pipeline with automated experiment tracking and cross-model comparison.
+
+---
+
+## Visual Results
+
+**Best recorded model — EfficientNet-B0** (MAE `0.1714` · RMSE `0.2301` · R² `0.9986` on the 20% validation split):
+
+| Predicted vs. Actual Leaf Count | Training & Validation Loss (MAE) |
+| :---: | :---: |
+| ![EfficientNet-B0 Predicted vs Actual](assets/results/efficientnet_b0/predictions_scatter.png) | ![EfficientNet-B0 Training History](assets/results/efficientnet_b0/training_history.png) |
+
+<details>
+<summary><b>View EfficientNet-B0 Error Distribution</b></summary>
+<p align="center">
+  <img src="assets/results/efficientnet_b0/error_distribution.png" alt="EfficientNet-B0 Error Distribution" width="720" />
+</p>
+</details>
+
+- **Scatter plot:** Predictions cluster tightly along the `y = x` diagonal across leaf counts from ~1 to 40.
+- **Loss curve:** Training and validation L1 (MAE) loss decrease smoothly across 25 epochs, reaching the best validation loss at epoch **23**.
+- **Error distribution:** Residuals (`predicted − actual`) are narrowly centered near zero, consistent with the low MAE (`0.1714`) and RMSE (`0.2301`).
+
+### Plots Across All Architectures
+
+Diagnostic figures (`training_history.png`, `predictions_scatter.png`, and `error_distribution.png`) are committed for all five supported backbones:
+
+| Architecture | Directory | Plots |
+| --- | --- | --- |
+| **EfficientNet-B0** | [`assets/results/efficientnet_b0/`](assets/results/efficientnet_b0/) | [Loss](assets/results/efficientnet_b0/training_history.png) · [Scatter](assets/results/efficientnet_b0/predictions_scatter.png) · [Errors](assets/results/efficientnet_b0/error_distribution.png) |
+| **ResNet-50** | [`assets/results/resnet50/`](assets/results/resnet50/) | [Loss](assets/results/resnet50/training_history.png) · [Scatter](assets/results/resnet50/predictions_scatter.png) · [Errors](assets/results/resnet50/error_distribution.png) |
+| **MobileNet-V3-Small** | [`assets/results/mobilenet_v3_small/`](assets/results/mobilenet_v3_small/) | [Loss](assets/results/mobilenet_v3_small/training_history.png) · [Scatter](assets/results/mobilenet_v3_small/predictions_scatter.png) · [Errors](assets/results/mobilenet_v3_small/error_distribution.png) |
+| **ConvNeXt-Tiny** | [`assets/results/convnext_tiny/`](assets/results/convnext_tiny/) | [Loss](assets/results/convnext_tiny/training_history.png) · [Scatter](assets/results/convnext_tiny/predictions_scatter.png) · [Errors](assets/results/convnext_tiny/error_distribution.png) |
+| **ResNet-18** *(plots only — see note below)* | [`assets/results/resnet18/`](assets/results/resnet18/) | [Loss](assets/results/resnet18/training_history.png) · [Scatter](assets/results/resnet18/predictions_scatter.png) · [Errors](assets/results/resnet18/error_distribution.png) |
 
 ---
 
 ## Table of Contents
 
-- [Problem Statement](#problem-statement)
-- [Pipeline Overview](#pipeline-overview)
-- [Supported Architectures](#supported-architectures)
+- [Visual Results](#visual-results)
+- [Problem Statement & Approach](#problem-statement--approach)
+- [Dataset](#dataset)
+- [Models & Pipeline](#models--pipeline)
 - [Experiment Results](#experiment-results)
-- [Results — EfficientNet-B0](#results--efficientnet-b0)
-- [Additional Experiment Visualizations](#additional-experiment-visualizations)
-- [Repository Structure](#repository-structure)
-- [Installation](#installation)
-- [Dataset Setup](#dataset-setup)
+- [Getting Started](#getting-started)
 - [Usage](#usage)
-  - [Training](#training)
-  - [Evaluation](#evaluation)
-  - [Prediction](#prediction)
-  - [Multi-Model Training](#multi-model-training)
-  - [Experiment Comparison](#experiment-comparison)
 - [Configuration](#configuration)
 - [Experiment Tracking](#experiment-tracking)
-- [Known Limitations](#known-limitations)
-- [Future Work](#future-work)
-- [Citation](#citation)
-- [Acknowledgements](#acknowledgements)
+- [Project Structure](#project-structure)
+- [Known Limitations & Future Work](#known-limitations--future-work)
+- [License](#license)
+- [Author & Attribution](#author--attribution)
 
 ---
 
-## Problem Statement
+## Problem Statement & Approach
 
-Leaf counting is a core task in plant phenotyping — it serves as a proxy for plant health, growth stage, and yield potential. This project frames it as a regression problem: given a plant image, predict the number of visible leaves.
+Leaf counting is a foundational task in plant phenotyping, used as a proxy for plant health, growth stage, and yield potential. Manual counting from imagery is slow and error-prone at scale.
 
-**Dataset:** 2,976 training + 744 test images across multiple crop types (mustard, wheat, okra, and others). Leaf counts range from 1 to 40 per image.
-
----
-
-## Pipeline Overview
+This project formulates leaf counting as a **single-output regression problem** rather than classification, preserving the ordinal relationship between leaf counts (`1`–`40`). Each pretrained ImageNet backbone has its classification head replaced with a single linear neuron (`nn.Linear(in_features, 1)`), trained with **L1 loss (MAE)**, **Adam** with weight decay (`1e-4`), **ReduceLROnPlateau** scheduling, and **early stopping**.
 
 ```mermaid
 flowchart TD
-    A[Dataset] --> B[Preprocessing & Augmentation]
-    B --> C[Model Selection]
-    C --> D[Training with Early Stopping]
-    D --> E[Evaluation — MAE / RMSE / R²]
-    E --> F[Experiment Tracking — JSON + CSV]
-    F --> G[Cross-Model Comparison]
+    A["Dataset (CSV + Plant Images)"] --> B["Preprocessing & Augmentation (224×224, ImageNet norm)"]
+    B --> C["Model Factory (src/model.py)"]
+    C --> D["Training Loop (L1 Loss, Adam, LR Plateau, Early Stopping)"]
+    D --> E["3-Tier Checkpointing (best / last / versioned)"]
+    E --> F["Evaluation (MAE, RMSE, R² + 3 Diagnostic Plots)"]
+    F --> G["Experiment Tracking (experiments/*.json + summary CSV)"]
+    G --> H["Cross-Model Comparison (main.py --mode compare)"]
 ```
 
 ---
 
-## Supported Architectures
+## Dataset
 
-| Architecture | Key Characteristic | Parameters (approx.) |
-|---|---|---|
-| `resnet18` | Fast, lightweight baseline | 11M |
-| `resnet50` | Deeper backbone, higher capacity | 25M |
-| `efficientnet_b0` | Compound scaling, strong accuracy/size tradeoff | 5M |
-| `mobilenet_v3_small` | Optimised for speed and efficiency | 2.5M |
-| `convnext_tiny` | Modern pure-CNN (2022), no attention layers | 28M |
+The dataset is **not committed** to the repository (`data/` is gitignored). As documented in [`notebooks/experimentation.ipynb`](notebooks/experimentation.ipynb), it contains:
 
-Each backbone is loaded with pretrained ImageNet weights. The classification head is replaced with a single linear output for regression.
+- **2,976 training images** and **744 test images** across multiple crop types (mustard, wheat, okra, and others)
+- **Leaf counts ranging from 1 to 40** per image, varying in lighting, angle, and background
+- **80 / 20 train/validation split** (`VAL_SPLIT = 0.2`, `RANDOM_SEED = 42`) via `sklearn.model_selection.train_test_split`
+
+### Expected Directory Layout
+
+Place `leaf_estimation_dataset.zip` in `data/raw/` and extract it to `data/processed/` (or pass a custom location with `--data_path`):
+
+```bash
+unzip data/raw/leaf_estimation_dataset.zip -d data/processed/
+```
+
+```text
+data/processed/leaf_estimation_dataset/
+├── train/
+│   ├── mustard/d01/mustard_d01_000.png
+│   └── ...
+├── test/
+│   └── images/img_XXXXXX.png
+├── train.csv          # columns: filename, leaf_count
+└── test.csv           # column:  filename
+```
+
+On Google Colab, [`src/config.py`](src/config.py) automatically switches paths to `/content/leaf_estimation_dataset` and `/content/drive/MyDrive/leaf_estimation_dataset.zip`. Note that `src/utils.py` includes `extract_dataset()`, though `main.py` expects the dataset to already be extracted (or extracted via the notebook's setup cell).
+
+### Preprocessing & Augmentation (`src/transforms.py`)
+
+- **Training:** `Resize(224×224)` → `RandomHorizontalFlip(p=0.5)` → `RandomRotation(20°)` → `ColorJitter(brightness=0.2, contrast=0.2)` → `ToTensor()` → ImageNet normalization
+- **Validation / Test:** `Resize(224×224)` → `ToTensor()` → ImageNet normalization (deterministic)
+
+---
+
+## Models & Pipeline
+
+All five architectures are registered in `MODEL_REGISTRY` ([`src/config.py`](src/config.py)) and built by `create_model()` ([`src/model.py`](src/model.py)) with pretrained `torchvision` ImageNet weights:
+
+| CLI Key | Architecture | Approx. Params | Replaced Head | Key Characteristic |
+| --- | --- | :---: | --- | --- |
+| `efficientnet_b0` | EfficientNet-B0 | ~5M | `model.classifier[-1]` | Compound scaling, best accuracy/size tradeoff |
+| `resnet50` | ResNet-50 | ~25M | `model.fc` | Deeper residual backbone, higher capacity |
+| `mobilenet_v3_small` | MobileNet-V3-Small | ~2.5M | `model.classifier[-1]` | Lightweight, mobile/edge-oriented |
+| `convnext_tiny` | ConvNeXt-Tiny | ~28M | `model.classifier[-1]` | Modern pure-CNN backbone (2022) |
+| `resnet18` | ResNet-18 | ~11M | `model.fc` | Fast, lightweight baseline (default in `config.py`) |
 
 ---
 
 ## Experiment Results
 
-Results on the held-out validation split (80/20 train/val). All models trained with Adam, L1 loss, `lr=0.0005`, `batch_size=32`, early stopping patience of 7.
+Metrics below are taken directly from [`experiments/experiment_summary.csv`](experiments/experiment_summary.csv) and [`experiments/experiment_summary.json`](experiments/experiment_summary.json) (ranked by validation MAE).
 
-| Model | MAE ↓ | RMSE ↓ | R² ↑ | Best Epoch |
-|---|---|---|---|---|
-| **EfficientNet-B0** | **0.1714** | **0.2301** | **0.9986** | 23 |
-| ResNet-50 | 0.2240 | 0.4636 | 0.9944 | 25 |
-| MobileNet-V3-Small | 0.2490 | 0.3490 | 0.9968 | 24 |
-| ConvNeXt-Tiny | 0.2605 | 1.1151 | 0.9674 | 24 |
+All four recorded runs used: **CUDA**, **Adam** (`lr=0.0005`, `weight_decay=0.0001`), **L1 loss**, **`batch_size=32`**, **`num_epochs=25`**, **`image_size=224`**, **`early_stopping_patience=7`**, **`lr_scheduler_patience=3`**, **`lr_scheduler_factor=0.5`**, **`pretrained=True`**, **`val_split=0.2`**.
 
-> **MAE**: Mean Absolute Error (leaves). **RMSE**: Root Mean Square Error. **R²**: Coefficient of determination.  
-> Full experiment metadata (hyperparameters, timestamps, checkpoint paths) is stored in [`experiments/`](experiments/).
+| Model | MAE ↓ | RMSE ↓ | R² ↑ | Best Epoch | Run Timestamp |
+| --- | :---: | :---: | :---: | :---: | --- |
+| **EfficientNet-B0** (`efficientnet_b0`) | **0.1714** (`0.171368`) | **0.2301** (`0.230138`) | **0.9986** (`0.998612`) | 23 | `2026-05-25T17:35:11` |
+| **ResNet-50** (`resnet50`) | 0.2240 (`0.224036`) | 0.4636 (`0.463555`) | 0.9944 (`0.994370`) | 25 | `2026-05-25T16:39:55` |
+| **MobileNet-V3-Small** (`mobilenet_v3_small`) | 0.2490 (`0.249042`) | 0.3490 (`0.349048`) | 0.9968 (`0.996808`) | 24 | `2026-05-25T18:39:51` |
+| **ConvNeXt-Tiny** (`convnext_tiny`) | 0.2605 (`0.260498`) | 1.1151 (`1.115103`) | 0.9674 (`0.967421`) | 24 | `2026-05-25T19:49:42` |
+| **ResNet-18** (`resnet18`) | *Not recorded* | *Not recorded* | *Not recorded* | *—* | *Plots only — see note* |
 
----
+> **Notes on recorded artifacts:**
+> - **ResNet-18 (`resnet18`):** Diagnostic plots exist in [`assets/results/resnet18/`](assets/results/resnet18/), but no `resnet18_experiment.json` is present in `experiments/`, and `resnet18` is not included in `experiment_summary.csv` / `experiment_summary.json` (`total_experiments: 4`). Its `training_history.png` shows 18 epochs starting at loss ~0.34 (consistent with a separate or earlier run prior to automated summary tracking). Numerical metrics are intentionally left unrecorded rather than estimated.
+> - **`epochs_trained` field in JSON/CSV:** [`src/evaluate.py`](src/evaluate.py) reads `epoch` from the saved best checkpoint (`best_model.pth`) and writes that same value to both `epochs_trained` and `best_epoch`. Accordingly, the table above reports **Best Epoch**; for example, EfficientNet-B0's `training_history.png` shows the run continued through epoch 25 with its best validation checkpoint at epoch 23.
+> - **ConvNeXt-Tiny RMSE:** Shows notably higher RMSE (`1.1151`) relative to its MAE (`0.2605`), indicating occasional large outlier errors despite strong median accuracy.
 
-## Results — EfficientNet-B0
-
-The following figures are the actual evaluation outputs for **EfficientNet-B0**, the best-performing architecture (MAE 0.1714, R² 0.9986). Each plot is generated automatically by `python main.py --mode evaluate` and captures a different diagnostic dimension of model quality.
-
----
-
-**Training History**
-
-The training and validation loss curves show how the model converged over epochs. Healthy convergence is characterised by both curves decreasing smoothly and tracking closely — a large gap between them indicates overfitting. Early stopping halted training at epoch 23 when validation loss stopped improving, preventing unnecessary computation and potential overfitting.
-
-![EfficientNet-B0 Training History](assets/results/efficientnet_b0/training_history.png)
+Full unrounded metrics, hyperparameters, and checkpoint paths are stored in [`experiments/`](experiments/).
 
 ---
 
-**Predicted vs. Actual Leaf Count**
+## Getting Started
 
-This scatter plot compares model predictions against ground-truth leaf counts on the validation set. Each point is one image; the dashed red line represents perfect prediction (predicted = actual). Points clustered tightly along this diagonal indicate high accuracy. The dense concentration along the diagonal confirms that EfficientNet-B0 generalises well across the full leaf-count range present in the dataset.
+### Prerequisites
 
-![EfficientNet-B0 Predicted vs Actual](assets/results/efficientnet_b0/predictions_scatter.png)
+- Python **3.9+** (per [`requirements.txt`](requirements.txt))
+- PyTorch **2.0+** and torchvision **0.15+** (`0.15+` is required for ConvNeXt pretrained weights)
+- Optional: CUDA-capable GPU (automatically detected; falls back to CPU)
 
----
-
-**Error Distribution**
-
-The error distribution shows the histogram of residuals (predicted − actual) across all validation samples. A well-calibrated regression model should produce a narrow, approximately Gaussian distribution centred at zero with no heavy tails. The distribution here confirms that EfficientNet-B0 produces small, roughly symmetric errors — consistent with the low MAE (0.1714) and RMSE (0.2301) reported in the metrics table.
-
-![EfficientNet-B0 Error Distribution](assets/results/efficientnet_b0/error_distribution.png)
-
----
-
-## Additional Experiment Visualizations
-
-Equivalent evaluation figures — training history, predicted vs. actual scatter, and error distribution — were generated for every supported architecture. They are stored in the `assets/results/` directory and can be browsed directly in the repository.
-
-| Model | Figures |
-|---|---|
-| ResNet-18 | [`assets/results/resnet18/`](assets/results/resnet18/) |
-| ResNet-50 | [`assets/results/resnet50/`](assets/results/resnet50/) |
-| EfficientNet-B0 | [`assets/results/efficientnet_b0/`](assets/results/efficientnet_b0/) |
-| MobileNet-V3-Small | [`assets/results/mobilenet_v3_small/`](assets/results/mobilenet_v3_small/) |
-| ConvNeXt-Tiny | [`assets/results/convnext_tiny/`](assets/results/convnext_tiny/) |
-
-Each directory contains `training_history.png`, `predictions_scatter.png`, and `error_distribution.png`.
-
----
-
-## Repository Structure
-
-```
-CNN-Leaf-Estimation/
-│
-├── assets/
-│   └── results/                        # Committed evaluation figures for all architectures
-│       ├── efficientnet_b0/
-│       ├── resnet18/
-│       ├── resnet50/
-│       ├── mobilenet_v3_small/
-│       └── convnext_tiny/
-│
-├── data/                               # Dataset (not committed — see Dataset Setup)
-│   ├── raw/                            # Place leaf_estimation_dataset.zip here
-│   └── processed/                      # Extracted dataset (auto-created)
-│
-├── notebooks/
-│   └── experimentation.ipynb           # Colab-compatible walkthrough notebook
-│
-├── src/
-│   ├── __init__.py
-│   ├── config.py                       # Central configuration — all hyperparameters & paths
-│   ├── dataset.py                      # LeafDataset and DataLoader factory functions
-│   ├── transforms.py                   # Train / val / test image preprocessing pipelines
-│   ├── model.py                        # Multi-architecture model factory
-│   ├── checkpoint_manager.py           # Three-tier checkpoint save / load / resume system
-│   ├── train.py                        # Training loop with early stopping & LR scheduling
-│   ├── evaluate.py                     # Validation evaluation, metrics, plots
-│   ├── predict.py                      # Single-image and batch inference
-│   ├── metrics.py                      # MAE, RMSE, R² + visualisation functions
-│   ├── experiment_tracker.py           # Per-model JSON logging + cross-model summary
-│   └── utils.py                        # Seeding, logging, directory setup, dataset extraction
-│
-├── experiments/                        # Experiment metadata — committed as documentation
-│   ├── resnet50_experiment.json
-│   ├── efficientnet_b0_experiment.json
-│   ├── mobilenet_v3_small_experiment.json
-│   ├── convnext_tiny_experiment.json
-│   ├── experiment_summary.json
-│   └── experiment_summary.csv
-│
-├── saved_models/                       # Trained checkpoints (not committed)
-│   └── <model_name>/
-│       ├── best_model.pth
-│       ├── last_model.pth
-│       └── checkpoints/
-│
-├── outputs/                            # Plots, logs, predictions (not committed)
-│   └── <model_name>/
-│       ├── plots/
-│       ├── logs/
-│       └── predictions/
-│
-├── check_env.py                        # Environment verification script
-├── main.py                             # CLI entry point
-├── train_all_models.py                 # Sequential multi-architecture training script
-├── requirements.txt
-└── README.md
-```
-
----
-
-## Installation
-
-### Local Setup
+### Local Installation
 
 ```bash
 # 1. Clone the repository
-git clone https://github.com/<your-username>/CNN-Leaf-Estimation.git
-cd CNN-Leaf-Estimation
+git clone https://github.com/decodeansh/Leaf-Counting-for-Plant-Growth-Analysis.git
+cd Leaf-Counting-for-Plant-Growth-Analysis
 
-# 2. Create a virtual environment
+# 2. Create and activate a virtual environment
 python -m venv venv
-source venv/bin/activate        # macOS / Linux
-# venv\Scripts\activate         # Windows
+# macOS / Linux:
+source venv/bin/activate
+# Windows (PowerShell):
+venv\Scripts\Activate.ps1
 
 # 3. Install dependencies
 pip install -r requirements.txt
 
-# 4. Verify your environment
+# 4. Verify environment, torchvision architectures, and dataset path
 python check_env.py
 ```
 
 ### Google Colab
+
+Open [`notebooks/experimentation.ipynb`](notebooks/experimentation.ipynb) in Colab with a GPU runtime. Its setup cell installs:
 
 ```python
 !pip install -q torch torchvision Pillow tqdm scikit-learn matplotlib seaborn pandas
@@ -226,197 +193,240 @@ python check_env.py
 
 ---
 
-## Dataset Setup
-
-1. Place `leaf_estimation_dataset.zip` in `data/raw/`.
-2. The project auto-extracts on first run, or extract manually:
-
-```bash
-unzip data/raw/leaf_estimation_dataset.zip -d data/processed/
-```
-
-Expected structure after extraction:
-
-```
-data/processed/leaf_estimation_dataset/
-├── train/
-│   ├── mustard/d01/mustard_d01_000.png
-│   └── ...
-├── test/
-│   └── images/img_XXXXXX.png
-├── train.csv
-└── test.csv
-```
-
----
-
 ## Usage
 
-### Training
+All commands below match the actual argument parsers in [`main.py`](main.py) and [`train_all_models.py`](train_all_models.py).
+
+### 1. Train a Single Model
 
 ```bash
-# Train a single architecture
+# Train with config.py defaults (MODEL_NAME=resnet18, epochs=20, lr=0.0005, batch_size=32, patience=5)
 python main.py --mode train --model_name efficientnet_b0
 
-# Override hyperparameters at the command line
+# Override hyperparameters and dataset path
 python main.py --mode train \
     --model_name efficientnet_b0 \
-    --epochs 30 \
+    --epochs 25 \
     --lr 0.0005 \
     --batch_size 32 \
-    --patience 7
+    --patience 7 \
+    --data_path data/processed/leaf_estimation_dataset
 
-# Resume an interrupted run
+# Resume from the latest checkpoint (last_model.pth → best_model.pth → legacy flat paths)
 python main.py --mode train --model_name efficientnet_b0 --resume
 ```
 
-Training saves three checkpoint types: `best_model.pth` (best val loss), `last_model.pth` (every epoch, for resume), and versioned snapshots under `checkpoints/`. All outputs are scoped to `outputs/<model_name>/` so experiments never overwrite each other.
+Outputs are isolated per model under `outputs/<model_name>/` (`logs/`, `plots/`, `predictions/`) and `saved_models/<model_name>/` (`best_model.pth`, `last_model.pth`, `checkpoints/`).
 
-### Evaluation
+### 2. Evaluate a Trained Model
 
 ```bash
-# Evaluate on the validation set
+# Evaluate using the default best checkpoint (saved_models/<model_name>/best_model.pth)
 python main.py --mode evaluate --model_name efficientnet_b0
 
-# Use a specific checkpoint
+# Evaluate a specific checkpoint
 python main.py --mode evaluate \
     --model_name efficientnet_b0 \
     --checkpoint saved_models/efficientnet_b0/best_model.pth
 ```
 
-**Outputs:** MAE / RMSE / R² to console, three diagnostic plots to `outputs/<model_name>/plots/`, and an experiment JSON to `experiments/`.
+Prints **MAE**, **RMSE**, and **R²**, saves `predictions_scatter.png` and `error_distribution.png` to `outputs/<model_name>/plots/`, writes `experiments/<model_name>_experiment.json`, and updates `experiments/experiment_summary.{json,csv}`.
 
-### Prediction
+### 3. Predict (Batch Test Set & Single Image)
 
 ```bash
-# Generate a submission CSV for the test set
+# Generate outputs/<model_name>/predictions/submission.csv (columns: filename, predicted_leaf_count)
 python main.py --mode predict --model_name efficientnet_b0
 
-# Predict for a single image
+# Predict rounded leaf count for a single image (clipped to >= 0)
 python main.py --mode predict_single \
     --model_name efficientnet_b0 \
     --image path/to/leaf.png
 ```
 
-### Multi-Model Training
+### 4. Train All Architectures Sequentially
 
 ```bash
-# Train all supported architectures sequentially
+# Runs resnet18, resnet50, efficientnet_b0, mobilenet_v3_small, convnext_tiny, then compares
 python train_all_models.py
 
-# With custom settings
+# Customize shared training settings (defaults shown)
 python train_all_models.py --epochs 25 --batch_size 32 --lr 0.0005 --patience 7
 ```
 
-### Experiment Comparison
+### 5. Compare Recorded Experiments
 
 ```bash
 python main.py --mode compare
 ```
 
-Reads `experiments/experiment_summary.json` and prints a table ranked by MAE:
+Reads `experiments/experiment_summary.json` and prints a console table ranked by MAE.
 
-```
-================================================================================
-📊 EXPERIMENT COMPARISON
-================================================================================
-Model                      MAE     RMSE       R²   Epochs   Best         LR  Batch
---------------------------------------------------------------------------------
-efficientnet_b0         0.1714   0.2301   0.9986       23     23    0.0005     32
-resnet50                0.2240   0.4636   0.9944       25     25    0.0005     32
-mobilenet_v3_small      0.2490   0.3490   0.9968       24     24    0.0005     32
-convnext_tiny           0.2605   1.1151   0.9674       24     24    0.0005     32
-================================================================================
-```
+### `main.py` CLI Reference
 
+| Flag | Required | Default | Description |
+| --- | :---: | --- | --- |
+| `--mode` | Yes | — | `train`, `evaluate`, `predict`, `predict_single`, or `compare` |
+| `--model_name` | No | `resnet18` | One of `resnet18`, `resnet50`, `efficientnet_b0`, `mobilenet_v3_small`, `convnext_tiny` |
+| `--epochs` | No | `20` | Override `NUM_EPOCHS` |
+| `--lr` | No | `0.0005` | Override `LEARNING_RATE` |
+| `--batch_size` | No | `32` | Override `BATCH_SIZE` |
+| `--patience` | No | `5` | Override `EARLY_STOPPING_PATIENCE` |
+| `--resume` | No | `False` | Resume training from latest saved checkpoint |
+| `--image` | No | — | Path to a single image (required for `predict_single`) |
+| `--checkpoint` | No | `saved_models/<model>/best_model.pth` | Explicit checkpoint path override |
+| `--data_path` | No | `data/processed/leaf_estimation_dataset` | Custom dataset root directory |
 
 ---
 
 ## Configuration
 
-All settings live in [`src/config.py`](src/config.py). Change once, applies everywhere. CLI flags override config values without editing the file.
+All defaults live in [`src/config.py`](src/config.py) and can be overridden via CLI flags without editing source files:
 
-| Parameter | Default | Description |
-|---|---|---|
-| `MODEL_NAME` | `resnet18` | Architecture — any key from `SUPPORTED_MODELS` |
-| `BATCH_SIZE` | `32` | Samples per mini-batch |
-| `LEARNING_RATE` | `0.0005` | Adam initial learning rate |
-| `NUM_EPOCHS` | `20` | Maximum training epochs |
-| `IMAGE_SIZE` | `224` | Input resolution (all architectures support 224×224) |
-| `VAL_SPLIT` | `0.2` | Fraction of training data held out for validation |
-| `EARLY_STOPPING_PATIENCE` | `5` | Epochs without improvement before stopping |
-| `LR_SCHEDULER_PATIENCE` | `3` | Epochs before ReduceLROnPlateau reduces the LR |
-| `LR_SCHEDULER_FACTOR` | `0.5` | LR multiplier on plateau |
-| `WEIGHT_DECAY` | `1e-4` | L2 regularisation |
-| `RANDOM_SEED` | `42` | Seed for Python, NumPy, and PyTorch |
+| Constant | Default | Description |
+| --- | --- | --- |
+| `MODEL_NAME` | `"resnet18"` | Default backbone from `SUPPORTED_MODELS` |
+| `PRETRAINED` | `True` | Load ImageNet pretrained weights |
+| `IMAGE_SIZE` | `224` | Input resolution (`224×224`) |
+| `BATCH_SIZE` | `32` | Mini-batch size |
+| `LEARNING_RATE` | `0.0005` | Initial Adam learning rate |
+| `NUM_EPOCHS` | `20` | Maximum training epochs (`train_all_models.py` defaults to `25`) |
+| `WEIGHT_DECAY` | `1e-4` | L2 regularization weight decay |
+| `VAL_SPLIT` | `0.2` | Fraction of `train.csv` held out for validation |
+| `NUM_WORKERS` | `2` | DataLoader worker processes |
+| `EARLY_STOPPING_PATIENCE` | `5` | Epochs without val-loss improvement before stopping (`train_all_models.py` uses `7`) |
+| `LR_SCHEDULER_PATIENCE` | `3` | Epochs before `ReduceLROnPlateau` lowers LR |
+| `LR_SCHEDULER_FACTOR` | `0.5` | Multiplicative LR decay factor |
+| `RANDOM_SEED` | `42` | Seed for Python, NumPy, and PyTorch (with deterministic cuDNN) |
 
 ---
 
 ## Experiment Tracking
 
-Every evaluation run automatically saves a JSON file to `experiments/`:
+After evaluation, [`src/experiment_tracker.py`](src/experiment_tracker.py) writes a per-model JSON file under `experiments/` (example below matches [`experiments/efficientnet_b0_experiment.json`](experiments/efficientnet_b0_experiment.json)):
 
 ```json
 {
   "model_name": "efficientnet_b0",
-  "timestamp": "2025-...",
-  "metrics": { "mae": 0.1714, "rmse": 0.2301, "r2": 0.9986 },
+  "model_description": "EfficientNet-B0 — efficient scaling",
+  "timestamp": "2026-05-25T17:35:11.445681",
+  "metrics": {
+    "mae": 0.17136764406357835,
+    "rmse": 0.23013762486726874,
+    "r2": 0.9986123401130256
+  },
   "epochs_trained": 23,
   "best_epoch": 23,
+  "checkpoint_path": "saved_models/efficientnet_b0/best_model.pth",
   "hyperparameters": {
     "learning_rate": 0.0005,
     "batch_size": 32,
-    ...
-  }
+    "weight_decay": 0.0001,
+    "num_epochs": 25,
+    "image_size": 224,
+    "early_stopping_patience": 7,
+    "lr_scheduler_patience": 3,
+    "lr_scheduler_factor": 0.5,
+    "pretrained": true,
+    "val_split": 0.2
+  },
+  "device": "cuda"
 }
 ```
 
-`experiment_tracker.py` also aggregates these into:
-- `experiments/experiment_summary.json` — full JSON array for all experiments
-- `experiments/experiment_summary.csv` — spreadsheet-friendly comparison
-
-Both files are committed to the repository to document benchmarking results.
+It also aggregates all `*_experiment.json` files into:
+- [`experiments/experiment_summary.json`](experiments/experiment_summary.json)
+- [`experiments/experiment_summary.csv`](experiments/experiment_summary.csv)
 
 ---
 
-## Known Limitations
+## Project Structure
 
-- **Single dataset** — trained on one leaf estimation dataset. Generalisation to other plant datasets may require fine-tuning.
-- **No segmentation pre-step** — the model counts leaves directly from full images; isolating leaf regions first may improve accuracy.
-- **ConvNeXt-Tiny RMSE** — shows noticeably higher RMSE (1.1151) despite reasonable MAE, suggesting occasional large errors on difficult images.
-- **Fixed image size** — all architectures use 224×224 input. Higher resolution may help for densely packed leaves.
+```text
+Leaf-Counting-for-Plant-Growth-Analysis/
+├── assets/
+│   └── results/                          # Committed evaluation figures (3 PNGs per model)
+│       ├── convnext_tiny/
+│       ├── efficientnet_b0/
+│       ├── mobilenet_v3_small/
+│       ├── resnet18/
+│       └── resnet50/
+├── experiments/                          # Committed benchmark metadata & summaries
+│   ├── convnext_tiny_experiment.json
+│   ├── efficientnet_b0_experiment.json
+│   ├── mobilenet_v3_small_experiment.json
+│   ├── resnet50_experiment.json
+│   ├── experiment_summary.csv
+│   └── experiment_summary.json
+├── notebooks/
+│   └── experimentation.ipynb             # Colab-compatible walkthrough notebook
+├── src/
+│   ├── __init__.py
+│   ├── checkpoint_manager.py             # Best / last / versioned checkpoints & resume
+│   ├── config.py                         # Central config, model registry, dynamic paths
+│   ├── dataset.py                        # LeafDataset, LeafTestDataset & DataLoader factories
+│   ├── evaluate.py                       # Validation evaluation, plots & tracker hook
+│   ├── experiment_tracker.py             # Per-model JSON logging & comparison table
+│   ├── metrics.py                        # MAE / RMSE / R² & Matplotlib/Seaborn plots
+│   ├── model.py                          # Multi-architecture regression model factory
+│   ├── predict.py                        # Single-image & batch CSV inference
+│   ├── train.py                          # Training loop, LR scheduler & early stopping
+│   ├── transforms.py                     # Train / val / test torchvision pipelines
+│   └── utils.py                          # Directories, ZIP extraction, seeding, logging
+├── check_env.py                          # PyTorch, CUDA, torchvision & dataset check
+├── main.py                               # Unified CLI entry point
+├── train_all_models.py                   # Sequential 5-model training & comparison runner
+├── requirements.txt                      # Python dependencies
+├── LICENSE                               # MIT License
+├── .gitignore
+└── README.md
+```
+
+*(Runtime directories `data/`, `saved_models/`, and `outputs/` are created automatically as needed and excluded via `.gitignore`.)*
 
 ---
 
-## Future Work
+## Known Limitations & Future Work
 
-- [ ] **Grad-CAM visualisation** — inspect which image regions influence predictions
-- [ ] **CutMix / MixUp augmentation** — regularisation for better generalisation
-- [ ] **K-fold cross-validation** — more robust model comparison
-- [ ] **ONNX export** — deploy on edge devices or serve via API
-- [ ] **Attention mechanisms** — CBAM or SE blocks to focus on leaf regions
-- [ ] **Hyperparameter search** — Optuna-based automated HPO
-- [ ] **Web demo** — Gradio or Streamlit app for interactive prediction
+### Current Limitations
+- **Single dataset** — trained on one multi-crop leaf estimation dataset; cross-dataset generalization may require fine-tuning.
+- **No segmentation pre-step** — counts leaves directly from full images without isolating foliage from background clutter.
+- **Fixed `224×224` input** — higher resolution may help separate densely packed or overlapping leaves.
+- **Outlier errors in ConvNeXt-Tiny** — RMSE (`1.1151`) is notably higher than MAE (`0.2605`).
+- **Missing ResNet-18 summary JSON** — evaluation plots are committed, but quantitative metrics need to be re-logged to complete the 5-model table.
+
+### Roadmap
+- [ ] Re-run ResNet-18 evaluation to record metrics in `experiments/`
+- [ ] Grad-CAM visualization to inspect spatial regions driving predictions
+- [ ] K-fold cross-validation for stronger statistical comparison
+- [ ] Higher-resolution input experiments (`256×256` / `320×320`) and CutMix/MixUp augmentation
+- [ ] ONNX export for lightweight deployment and API serving
+- [ ] Interactive demo app (Streamlit or Gradio)
 
 ---
 
-## Citation
+## License
+
+This project is distributed under the **MIT License** — see [`LICENSE`](LICENSE) for full terms.
+
+---
+
+## Author & Attribution
+
+- **Author:** Ansh Kumar — [@decodeansh](https://github.com/decodeansh)
+- **Research context:** Originally developed during research at **IIT Roorkee**.
 
 ```bibtex
 @misc{cnn-leaf-estimation,
-  author = {Vansh},
+  author = {Ansh Kumar},
   title  = {Leaf Count Estimation — Multi-Architecture CNN Framework},
-  year   = {2024},
+  year   = {2026},
   note   = {Originally developed during research at IIT Roorkee.},
-  url    = {https://github.com/<your-username>/CNN-Leaf-Estimation}
+  url    = {https://github.com/decodeansh/Leaf-Counting-for-Plant-Growth-Analysis}
 }
 ```
 
----
-
-## Acknowledgements
-
-- **Dataset** — Leaf estimation dataset with multi-crop plant images
-- **Pretrained weights** — ImageNet (via torchvision)
-- **Original research context** — IIT Roorkee internship project
-- **Framework** — PyTorch + torchvision
+### Acknowledgements
+- Pretrained ImageNet weights via **torchvision**
+- **PyTorch**, **scikit-learn**, **Pandas**, **Matplotlib**, and **Seaborn**
+- Original research context at **IIT Roorkee**
