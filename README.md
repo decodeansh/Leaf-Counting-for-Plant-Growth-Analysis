@@ -7,7 +7,7 @@
 
 A modular PyTorch framework for **estimating visible leaf counts from plant images** via transfer learning regression. Supports training, evaluation, inference, checkpoint resumption, and structured benchmarking across five pretrained CNN backbones through a single CLI and Colab-compatible notebook.
 
-> Originally developed as a research notebook during an internship at **IIT Roorkee**, then refactored into a reusable multi-architecture pipeline with automated experiment tracking and cross-model comparison.
+> Originally developed as a research notebook during an internship at **IIT Ropar**, then refactored into a reusable multi-architecture pipeline with automated experiment tracking and cross-model comparison.
 
 ---
 
@@ -414,14 +414,14 @@ This project is distributed under the **MIT License** — see [`LICENSE`](LICENS
 ## Author & Attribution
 
 - **Author:** Ansh Kumar — [@decodeansh](https://github.com/decodeansh)
-- **Research context:** Originally developed during research at **IIT Roorkee**.
+- **Research context:** Originally developed during research at **IIT Ropar**.
 
 ```bibtex
 @misc{cnn-leaf-estimation,
   author = {Ansh Kumar},
   title  = {Leaf Count Estimation — Multi-Architecture CNN Framework},
-  year   = {2026},
-  note   = {Originally developed during research at IIT Roorkee.},
+  year   = {2025},
+  note   = {Originally developed during research at IIT Ropar.},
   url    = {https://github.com/decodeansh/Leaf-Counting-for-Plant-Growth-Analysis}
 }
 ```
@@ -429,4 +429,4 @@ This project is distributed under the **MIT License** — see [`LICENSE`](LICENS
 ### Acknowledgements
 - Pretrained ImageNet weights via **torchvision**
 - **PyTorch**, **scikit-learn**, **Pandas**, **Matplotlib**, and **Seaborn**
-- Original research context at **IIT Roorkee**
+- Original research context at **IIT Ropar**
